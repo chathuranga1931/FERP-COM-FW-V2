@@ -1,0 +1,1 @@
+D:\Data-MSI-NS\SAS\FERPV2-ESP32-FW-Dev\2303\main_board\esp32_porting\scripts\udpsender\target\debug\udpsender.exe: D:\Data-MSI-NS\SAS\FERPV2-ESP32-FW-Dev\2303\main_board\esp32_porting\scripts\udpsender\src\main.rs

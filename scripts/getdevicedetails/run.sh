@@ -1,0 +1,1 @@
+sh check_ips.sh mac_address.txt

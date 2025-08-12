@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+message IndexRecord {
+  uint32 epochtime = 1;
+  uint32 indexDay0 = 2;
+  uint32 indexDayMinus1 = 3;
+  uint32 indexDayMinus2 = 4;
+  uint32 indexDayMinus3 = 5;
+  uint32 indexDayMinus4 = 6;
+  uint32 indexDayMinus5 = 7;
+}

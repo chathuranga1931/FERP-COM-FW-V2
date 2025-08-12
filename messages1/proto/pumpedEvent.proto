@@ -1,0 +1,7 @@
+syntax = "proto3";
+
+message FuelEvent {
+  uint32 totalPricex100 = 1;
+  uint32 volume_ml = 2;
+  uint32 unitPricex100 = 3;
+}

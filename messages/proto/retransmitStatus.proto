@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+message IndexRecord {
+  fixed32 today = 1;
+  fixed32 indexDay0 = 2;
+  fixed32 indexDayMinus1 = 3;
+  fixed32 indexDayMinus2 = 4;
+  fixed32 indexDayMinus3 = 5;
+  fixed32 indexDayMinus4 = 6;
+  fixed32 indexDayMinus5 = 7;
+}
