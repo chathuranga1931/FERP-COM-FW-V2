@@ -22,6 +22,7 @@
 
 
 #define ERROR_OK                    (0)
+#define ERROR_FAILED                (-1)
 #define ERR_CONFIG_OFFSET           (100)
 
 

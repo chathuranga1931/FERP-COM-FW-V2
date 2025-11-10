@@ -220,7 +220,7 @@ void timeman_run(void)
     static time_t last_working_time;   
     static bool status;
 
-    // LOG_MSG_DEBUG("Time Manager : %d", state);
+    LOG_MSG_DEBUG("Time Manager : %d", state);
 
     bool is_loop_once = true;    
     while(is_loop_once)
@@ -285,6 +285,8 @@ void timeman_run(void)
                     is_loop_once = true; // Loop again to process the next state
                     break;
                 }
+
+                timeman_update_backup_time(time_rtc);
                 
                 LOG_MSG_DEBUG("RTC: %ld", time_rtc);
                 _on_event(APP_TIMEMAN_READY, &time_rtc);

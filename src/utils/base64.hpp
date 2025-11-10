@@ -26,4 +26,25 @@ private:
     static const uint8_t decodeTable[256];
 };
 
+class Base64Encoder {
+public:
+    /**
+     * Calculate the maximum size of the output buffer required to encode a given binary buffer.
+     */
+    static size_t calculateEncodedSize(size_t binaryLength);
+
+    /**
+     * Encode binary input into base64 string.
+     * @param input         - binary input buffer
+     * @param inputLength   - length of binary input
+     * @param outputBuffer  - pointer to pre-allocated char buffer of size >= calculateEncodedSize()
+     * @param outputLength  - will be filled with the number of encoded chars (excluding null terminator)
+     * @return true if encoding is successful, false if invalid input or buffer too small
+     */
+    static bool encode(const uint8_t* input, size_t inputLength, char* outputBuffer, size_t& outputLength);
+
+private:
+    static const char encodeTable[65];
+};
+
 #endif // BASE64DECODER_H

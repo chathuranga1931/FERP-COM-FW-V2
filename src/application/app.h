@@ -41,6 +41,8 @@
 #define DEFAULT_PRINT_COPY_COUNT 					(1)
 #define DEFAULT_PRINTER_PRINT_DELAY_MS 				(4000)
 
+#define APP_MQTT_SUBTOPIC_MAX_SIZE          (128)
+
 // typedef struct{
 //     uint32_t mode;
 //     char ssid[SIZE_OF_WIFI_SSID];
@@ -375,6 +377,9 @@ typedef struct {
 
 typedef struct {
     int32_t (*fp_on_esp32bin_file_received)(const char * filename, size_t index, uint8_t *data, size_t len, bool final);
+    const char * (*fp_on_esp32bin_file_get_status_string)(void);
+    int32_t (*fp_on_esp07bin_file_received)(const char * filename, size_t index, uint8_t *data, size_t len, bool final);
+    const char * (*fp_on_esp07bin_file_get_status_string)(void);
 }web_server_cb_t;
 
 typedef struct {    
@@ -418,10 +423,14 @@ typedef struct {
     app_init_t app_init;
 }app_hw_init_t;
 
+
+typedef int32_t (*fp_on_mqtt_msg_t)(const uint8_t * payload, uint16_t payload_len);
+typedef const char * (*fp_get_mqtt_sub_topic_t)(uint8_t idx, char * path, fp_on_mqtt_msg_t * callback);
 typedef struct {
     fp_app_mqtt_on_event_t fp_app_mqtt_on_event;
-    const app_mqtt_request_t * p_request_table;
-    uint16_t no_request_table_entries;
+    // const app_mqtt_request_t * p_request_table;
+    // uint16_t no_request_table_entries;
+    fp_get_mqtt_sub_topic_t fp_get_mqtt_sub_topic;
     // int32_t (*fp_app_mqtt_set_config_cb)(const char * config, const void * value, uint16_t bytes, hsys_type_t type, uint32_t timeout_ms);
     // int32_t (*fp_app_mqtt_get_config_cb)(const char * config, void * value, uint16_t * pBytes, hsys_type_t * pType, uint32_t timeout_ms);    
     app_init_t app_init;
@@ -462,6 +471,7 @@ typedef struct {
     app_init_t app_init;
 }timeman_init_t;
 
+int32_t app_mqtt_publish(const char * topic, uint8_t qos, const char * payload);
 
 void app_config_init(const app_config_init_t * p_config_init);
 void app_cloud_init(const app_cloud_init_t * p_cloud_init);

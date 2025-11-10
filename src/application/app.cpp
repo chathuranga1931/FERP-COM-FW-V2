@@ -468,15 +468,15 @@ int32_t app_config_get_mqtt_init(hsys_mqtt_init_t * mqtt_init, uint32_t timeout_
         goto exit;
     }
 
-    timeout_ms = timeout_ms - (board_millis() - ts);
-    ret = app_config_get_config("device_group", &(mqtt_init->device_group), timeout_ms);    
-    if(ret != ERROR_OK){
-        goto exit;
-    }
+    // timeout_ms = timeout_ms - (board_millis() - ts);
+    // ret = app_config_get_config("device_group", &(mqtt_init->device_group), timeout_ms);    
+    // if(ret != ERROR_OK){
+    //     goto exit;
+    // }
 
-    sprintf(mqtt_init->device_type, "%s", DEVICE_TYPE);
-    uint8_t mac_address[8];    
-    board_get_board_id(mqtt_init->device_uuid, mac_address, 8);
+    // sprintf(mqtt_init->device_type, "%s", DEVICE_TYPE);
+    // uint8_t mac_address[8];    
+    // board_get_board_id(mqtt_init->device_uuid, mac_address, 8);
 
     exit:
     ret = ERROR_OK;
@@ -488,9 +488,9 @@ int32_t app_config_get_mqtt_init(hsys_mqtt_init_t * mqtt_init, uint32_t timeout_
 
     LOG_MSG_DEBUG("Host: %s", mqtt_init->host);
     LOG_MSG_DEBUG("Port: %d", mqtt_init->port);
-    LOG_MSG_DEBUG("Device Group: %s", mqtt_init->device_group);
-    LOG_MSG_DEBUG("Device Type: %s", mqtt_init->device_type);
-    LOG_MSG_DEBUG("Device UUID: %s", mqtt_init->device_uuid);
+    // LOG_MSG_DEBUG("Device Group: %s", mqtt_init->device_group);
+    // LOG_MSG_DEBUG("Device Type: %s", mqtt_init->device_type);
+    // LOG_MSG_DEBUG("Device UUID: %s", mqtt_init->device_uuid);
 
     return ret;
 }
@@ -801,86 +801,173 @@ const app_wifi_init_t _app_wifi_init =
 };
 
 #include "Update.h"
+static uint32_t _esp32bin_size = 0;
+static bool is_ota_in_progress = false;
+static uint32_t ota_start_ts = 0;
+static bool is_ota_started_with_aws = false;
+static bool is_ota_started_with_mqtt = false;
+#define OTA_TIMEOUT         (30000)
 int32_t aws_on_esp32bin_file_received(const char * filename, size_t index, uint8_t *data, size_t len, bool final)
 {    
-    static uint32_t _esp32bin_size = 0;
-	if (index == 0) {
-
+	if (index == 0) 
+    {
         LOG_MSG_DEBUG("File Receiving Started, file: %s", filename);		
         _esp32bin_size = 0;
-		
-		if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { // start with max available size
+
+        if((is_ota_in_progress) && ((millis() - ota_start_ts) < OTA_TIMEOUT))
+        {
+            LOG_MSG_ERROR("OTA already in progress");
+            return ERROR_FAILED;
+        }
+
+		if (!Update.begin(UPDATE_SIZE_UNKNOWN)) 
+        {
 			LOG_MSG_ERROR("Update begin failed");
 		}
+        
+        ota_start_ts = millis();
+        is_ota_in_progress = true;
+        is_ota_started_with_aws = true;
     }
 
-    if (Update.write(data, len) != len) 
+    if(is_ota_started_with_aws)
     {
-      	LOG_MSG_ERROR("Update write failed");
-    }
-	else
-    {
-		// LOG_MSG_DEBUG(".");
-    }
-
-    _esp32bin_size += len;
-
-    if (final) 
-    {
-		if (Update.end(true)) 
+        LOG_MSG_DEBUG("File Receiving: %s, index: %d, len: %d", filename, index, len);
+        if (Update.write(data, len) != len) 
         {
-			LOG_MSG_DEBUG("Update Success: %s, %d bytes written", filename, _esp32bin_size);
-		} 
-        else 
+            LOG_MSG_ERROR("Update write failed");
+        }
+        else
         {
-			Update.printError(Serial);
-		}
+            LOG_MSG_DEBUG(".");
+        }
+
+        _esp32bin_size += len;
+
+        if (final) 
+        {
+            if (Update.end(true)) 
+            {
+                LOG_MSG_DEBUG("Update Success: %s, %d bytes written", filename, _esp32bin_size);
+            } 
+            else 
+            {
+                LOG_MSG_DEBUG("Update Error %s", Update.errorString());
+            }
+
+            is_ota_started_with_aws = false;
+            is_ota_in_progress = false;
+        }
     }
 
     return ERROR_OK;
 }
 
+const char* aws_on_get_ota_status_string()
+{
+    static char status[64] = {0};
+    if (Update.isRunning()) 
+    {
+        snprintf(status,  64, "IN PROGRESS %d", Update.progress());
+    } 
+    else 
+    {
+        if (Update.hasError()) 
+        {
+            LOG_MSG_ERROR("OTA Update Error");
+            snprintf(status,  64,"OTA ERROR %d", _esp32bin_size);
+        } 
+        else
+        {
+            snprintf(status, 64, "OTA SUCCESS %d", _esp32bin_size);
+        }        
+    }
+    return status;
+}
+
 #include "SPIFFS.h"
-void aws_on_esp07bin_file_received(const char * filename, size_t index, uint8_t *data, size_t len, bool final) 
+#include "crc32.h"
+
+typedef struct {
+    uint32_t crc32;
+    uint32_t file_size;
+    uint8_t file_path[128];
+    enum esp07_ota_file_download_state_t{
+        ESP07_OTA_FILE_DOWNLOAD_IDLE = 0,
+        ESP07_OTA_FILE_DOWNLOAD_INPROGRESS,
+        ESP07_OTA_FILE_DOWNLOAD_FINISHED
+    }  state;
+} esp07_ota_file_download_meta_t;
+
+static esp07_ota_file_download_meta_t esp07_ota_file_download_meta = {0};
+
+int32_t aws_on_esp07bin_file_received(const char * filename, size_t index, uint8_t *data, size_t len, bool final) 
 {    
-    static char file_name[64] = {0};
-    static File tempFile;
+    File tempFile;
 
 	if (!index) 
     {
-		LOG_MSG_DEBUG("Upload Start: %s", filename);
-        
-        if(tempFile)
-        {
-            LOG_MSG_DEBUG("Closing previous file: %s", tempFile.name());
-            tempFile.close();
-        }
+		LOG_MSG_DEBUG("Upload Start: %s", filename);        
+        sprintf((char *)esp07_ota_file_download_meta.file_path, "/esp07/%s", filename);
 
-        char file_path[128] = {0};
-        sprintf(file_path, "/esp07/%s", filename);
-		tempFile = SPIFFS.open(file_path, "w");
+		tempFile = SPIFFS.open((const char *)esp07_ota_file_download_meta.file_path, "w");
+        if(!tempFile)
+        {
+            LOG_MSG_ERROR("Failed to open file for writing: %s", esp07_ota_file_download_meta.file_path);
+            return ERROR_FAILED;
+        }
+        tempFile.close();
+		esp07_ota_file_download_meta.crc32 = 0;
+        esp07_ota_file_download_meta.state = esp07_ota_file_download_meta.ESP07_OTA_FILE_DOWNLOAD_IDLE;
 	}
 
 	if (len) 
-    {
-        if(tempFile)
+    {		
+        tempFile = SPIFFS.open((const char *)esp07_ota_file_download_meta.file_path, "a");
+        if(!tempFile)
         {
-            tempFile.write(data, len);
-            //LOG_MSG_DEBUG("Writing file: %s index=%d len=%d", filename, index, len);
-            // LOG_MSG_DEBUG(".");
+            LOG_MSG_ERROR("Failed to open file for writing: %s", esp07_ota_file_download_meta.file_path);
+            return ERROR_FAILED;
         }
+        tempFile.write(data, len);
+        esp07_ota_file_download_meta.crc32 = crc32_update(esp07_ota_file_download_meta.crc32, data, len);
+        esp07_ota_file_download_meta.state = esp07_ota_file_download_meta.ESP07_OTA_FILE_DOWNLOAD_INPROGRESS;
 	}
 
 	if (final) 
     {
         LOG_MSG_DEBUG("File %s received successfully, size: %d bytes", filename, tempFile.size());
-		tempFile.close();
+        esp07_ota_file_download_meta.state = esp07_ota_file_download_meta.ESP07_OTA_FILE_DOWNLOAD_FINISHED;
 	}
+    
+    return ERROR_OK;
+}
+
+const char* aws_on_get_esp07ota_status_string()
+{
+    char status[64] = {0};
+    switch(esp07_ota_file_download_meta.state)
+    {
+        case esp07_ota_file_download_meta.ESP07_OTA_FILE_DOWNLOAD_IDLE:
+            snprintf(status,  64, "IDLE ");
+            break;
+        case esp07_ota_file_download_meta.ESP07_OTA_FILE_DOWNLOAD_INPROGRESS:
+            snprintf(status,  64, "INPRO %d", esp07_ota_file_download_meta.file_size);
+            break;
+        case esp07_ota_file_download_meta.ESP07_OTA_FILE_DOWNLOAD_FINISHED:
+            snprintf(status,  64, "CMPLT %08X", esp07_ota_file_download_meta.crc32);
+            break;
+    }
+
+    return status;
 }
 
 web_server_cb_t aws_cb_table = 
 {
     .fp_on_esp32bin_file_received = aws_on_esp32bin_file_received,
+    .fp_on_esp32bin_file_get_status_string = aws_on_get_ota_status_string,
+    .fp_on_esp07bin_file_received = aws_on_esp07bin_file_received,
+    .fp_on_esp07bin_file_get_status_string = aws_on_get_esp07ota_status_string,
 };
 
 const app_webserver_init_t _app_webserver_init = 
@@ -1067,23 +1154,23 @@ int32_t on_mqtt_rqst_command(const char * payload, uint16_t payload_len, char *r
 
 #include <Update.h>
 typedef enum {
-    OTA_IDLE,
-    OTA_STARTED,
-    OTA_END
+    OTA_STATE_IDLE,
+    OTA_STATE_STARTED,
+    OTA_STATE_END
 }ota_state_t;
 
-ota_state_t ota_state = OTA_IDLE;
+ota_state_t ota_state = OTA_STATE_IDLE;
 
 int32_t on_mqtt_rqst_otastart(const char * payload, uint16_t payload_len, char *response_payload)
 {
     LOG_MSG_DEBUG("Command: %s", payload);
 
-    if(ota_state == OTA_IDLE){
+    if(ota_state == OTA_STATE_IDLE){
         if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { // start with max available size
             LOG_MSG_ERROR("Update begin failed %d", Update.getError());
 		}
         else{
-            ota_state = OTA_STARTED;
+            ota_state = OTA_STATE_STARTED;
             LOG_MSG_DEBUG("OTA Start");
         }
     }
@@ -1101,7 +1188,7 @@ int32_t on_mqtt_rqst_otadata(const char * payload, uint16_t payload_len, char *r
 {
     LOG_MSG_DEBUG("Command: ");    
 
-    if(ota_state != OTA_STARTED)
+    if(ota_state != OTA_STATE_STARTED)
     {
         LOG_MSG_ERROR("OTA not started");
         return ERROR_APP_BUSY;
@@ -1141,7 +1228,7 @@ int32_t on_mqtt_rqst_otaend(const char * payload, uint16_t payload_len, char *re
 {    
     LOG_MSG_DEBUG("Command: %s", payload);
 
-    if(ota_state != OTA_STARTED)
+    if(ota_state != OTA_STATE_STARTED)
     {
         LOG_MSG_ERROR("OTA not started");
         return ERROR_APP_BUSY;
@@ -1150,12 +1237,12 @@ int32_t on_mqtt_rqst_otaend(const char * payload, uint16_t payload_len, char *re
     if (Update.end(true)) 
     { // true to set the size to the current progress
         LOG_MSG_DEBUG("OTA End Success");
-        ota_state = OTA_END;
+        ota_state = OTA_STATE_END;
     } 
     else 
     {
         LOG_MSG_ERROR("Update End failed %d", Update.getError());
-        ota_state = OTA_IDLE;
+        ota_state = OTA_STATE_IDLE;
 	}
 
     return ERROR_OK;
@@ -1166,23 +1253,284 @@ const static app_mqtt_request_t app_mqtt_request_table[APP_MQTT_NO_REQUEST_MSG_T
 {
     {"set", on_mqtt_rqst_set, 0},
     {"get", on_mqtt_rqst_get, 0},
-    {"command", on_mqtt_rqst_command, 0},
     {"otastart", on_mqtt_rqst_otastart, 0},
     {"otadata", on_mqtt_rqst_otadata, 0},
     {"otacomp", on_mqtt_rqst_otaend, 0}
 };
 
+int32_t app_mqtt_on_msg_request(const uint8_t * payload, uint16_t payload_len)
+{
+    if (!payload || payload_len == 0) {
+        return ERROR_FAILED;
+    }
+
+    uint8_t response_payload[128] = {0};
+    int32_t ret = app_mqtt_on_request((const char *)payload, response_payload, 128);
+    if(ret == ERROR_OK)
+    {
+        app_mqtt_publish("Response", 0, (const char *)response_payload);
+    }
+
+    return ERROR_FAILED;
+}
+
+#include "hsys_frame_v1.h"
+
+static uint32_t _ota_offset_expecting = 0;
+int32_t app_mqtt_on_command(const uint8_t * payload, uint16_t payload_len)
+{
+    if (!payload || payload_len == 0) 
+    {
+        return ERROR_FAILED;
+    }
+
+    size_t requiredSize = Base64Decoder::calculateDecodedSize(payload_len);
+    if(OTA_BUFFER_SIZE < requiredSize)
+    {
+        LOG_MSG_ERROR("Buffer size is not enough");
+        return ERROR_APP_BUSY;
+    }
+
+    size_t ota_buffer_size = 0;
+
+    bool is_decoded = Base64Decoder::decode((const char *)payload, payload_len, otabuffer, ota_buffer_size);
+    if(!is_decoded) 
+    {
+        LOG_MSG_ERROR("Failed to decode base64");
+        return ERROR_FAILED;
+    }
+    
+    static HsysCmdRespFrame_t frame;
+    if (!hsys_frame_init(&frame)) 
+    {
+        LOG_MSG_ERROR("Failed to initialize frame");
+        return ERROR_FAILED;
+    }
+
+    LOG_MSG_DEBUG("RX Size = %ld", ota_buffer_size);
+    if (hsys_frame_deserialize(&frame, otabuffer, ota_buffer_size)) 
+    {
+        // LOG_MSG_DEBUG("Message processed successfully");
+        // hsys_print_frame(&frame);
+    } 
+    else 
+    {
+        LOG_MSG_ERROR("Failed to parse incoming message");
+    }
+
+    switch(frame.commandId)
+    {
+        // static uint32_t _esp32bin_size = 0;
+        // static bool is_ota_in_progress = false;
+        // static uint32_t ota_start_ts = 0;
+        // static bool is_ota_started_with_aws = false;
+        // static bool is_ota_starated_with_mqtt = false;
+        case CMD_OTA_START:
+        {
+            LOG_MSG_DEBUG("OTA Start Command Received");
+            HsysOtaId_t otaId;
+            uint32_t otaSize;
+
+            if(is_ota_in_progress && (millis() - ota_start_ts < OTA_TIMEOUT))
+            {
+                LOG_MSG_DEBUG("OTA in progress");
+                frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_BUSY);                
+            }
+
+            if(hsys_parse_ota_start_command_data(frame.data, frame.dataSize, &otaId, &otaSize))
+            {
+                LOG_MSG_DEBUG("OTA ID: %d, OTA Size: %d", otaId, otaSize);
+                frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_OK);
+                
+                if(Update.begin(UPDATE_SIZE_UNKNOWN))
+                {                    
+                    _esp32bin_size = otaSize;
+                    _ota_offset_expecting = 0;
+                    is_ota_in_progress = true;
+                    ota_start_ts = millis();
+                    is_ota_started_with_mqtt = true;
+
+                    LOG_MSG_DEBUG("OTA Update Started, update size %ld", Update.size());
+                }
+                else
+                {
+                    Update.abort();
+                    LOG_MSG_ERROR("Update begin failed : %s", Update.errorString());
+                    frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_INVALID_DATA);
+                }
+            }
+            else
+            {
+                LOG_MSG_ERROR("Failed to parse OTA Start command data");
+                frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_INVALID_DATA);
+            }
+        }
+        break;
+
+        case CMD_OTA_DATA:
+        {
+            if(!is_ota_in_progress || !is_ota_started_with_mqtt)
+            {
+                LOG_MSG_DEBUG("OTA not in progress or not started with MQTT");
+                frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_INVALID_DATA);
+                break;
+            }
+
+            // LOG_MSG_DEBUG("OTA Data Command Received");
+            
+            // bool hsys_parse_ota_data_command_data(const uint8_t* data, uint32_t size, 
+                                    //  uint32_t* otaOffset, uint8_t* otaDataBuffer, uint16_t* dataSize) 
+            uint16_t ota_chunk_size = 0;
+            uint32_t ota_offset = 0;
+            uint8_t ota_buffer[frame.dataSize] = {0};
+            if(hsys_parse_ota_data_command_data(frame.data, frame.dataSize, &ota_offset, ota_buffer, &ota_chunk_size))
+            {                
+                if(_ota_offset_expecting != ota_offset)
+                {
+                    LOG_MSG_ERROR("OTA Offset Mismatch, Expected: %d, Received: %d", _ota_offset_expecting, ota_offset);
+                    frame.dataSize = hsys_create_ota_data_response_data(frame.data, _ota_offset_expecting, CMD_STATUS_INVALID_DATA);
+                    break;
+                }
+
+                if(Update.write(ota_buffer, ota_chunk_size) != ota_chunk_size) 
+                {
+                    LOG_MSG_ERROR("Update Write failed %s", Update.errorString());
+                    frame.dataSize = hsys_create_ota_data_response_data(frame.data, _ota_offset_expecting, CMD_STATUS_OTA_ERROR);
+                    break;
+                }
+
+                _ota_offset_expecting = ota_offset + ota_chunk_size;
+
+                LOG_MSG_DEBUG("OTA Next Offset %ld OTA Offset: %ld, OTA Chunk Size: %ld", _ota_offset_expecting, ota_offset, ota_chunk_size);
+                frame.dataSize = hsys_create_ota_data_response_data(frame.data, _ota_offset_expecting, CMD_STATUS_OK);
+            }
+            else
+            {
+                LOG_MSG_ERROR("Failed to parse OTA Data command data");
+                frame.dataSize = hsys_create_ota_data_response_data(frame.data, _ota_offset_expecting, CMD_STATUS_INVALID_DATA);
+            }
+        }
+        break;
+
+        case CMD_OTA_COMPLETE:
+        {
+            LOG_MSG_DEBUG("OTA End Command Received");
+            LOG_MSG_DEBUG("OTA Size Expected: %ld, OTA Size Received: %ld", _esp32bin_size, Update.size());
+
+            if (Update.end(true)) 
+            { // true to set the size to the current progress
+                LOG_MSG_DEBUG("OTA End Success");
+                ota_state = OTA_STATE_END;
+
+                is_ota_in_progress = false;
+                is_ota_started_with_mqtt = false;
+            } 
+            else 
+            {
+                LOG_MSG_ERROR("Update End failed %s", Update.errorString());
+                ota_state = OTA_STATE_IDLE;
+            }
+            frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_OK);
+            // Handle OTA end command
+        }
+        break;
+
+        case CMD_OTA_GET_STATUS:
+            LOG_MSG_DEBUG("OTA Get Status Command Received");
+            frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_OK);
+            // Handle OTA get status command
+        break;
+        case CMD_GET_FW_VERSION:
+            LOG_MSG_DEBUG("Get Firmware Version Command Received");
+            frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_OK);
+            // Handle Get Firmware Version command
+        break;
+        case CMD_GET_FW_VERSION_SUB_1:
+            LOG_MSG_DEBUG("Get Firmware Version Sub 1 Command Received");
+            frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_OK);
+            // Handle Get Firmware Version Sub 1 command
+        break;
+        default:            
+            frame.dataSize = hsys_create_basic_response_data(frame.data, CMD_STATUS_OK);
+            return ERROR_FAILED;
+        break;
+    }    
+
+    uint32_t resp_frame_size = 0;
+    bool is_ready = hsys_frame_serialize(&frame, otabuffer, ota_buffer_size, &resp_frame_size);
+    if(!is_ready)
+    {
+        LOG_MSG_ERROR("Failed to serialize response frame");
+        return ERROR_FAILED;
+    }
+
+    // LOG_DEBUG_BUFFER("TX: Payload: ", frame.data, frame.dataSize);
+    // LOG_MSG_DEBUG("Response Size: %d", resp_frame_size);
+    // LOG_DEBUG_BUFFER("TX: ", otabuffer, resp_frame_size);
+
+    size_t encoded_size = Base64Encoder::calculateEncodedSize(resp_frame_size);
+    uint8_t base64_encoded[encoded_size+1] = {0};
+
+    // LOG_MSG_DEBUG("Encoded Size: %d", encoded_size);
+
+    Base64Encoder::encode(otabuffer, resp_frame_size, (char *)base64_encoded, encoded_size);
+    // LOG_MSG_DEBUG("TX Encoded : %s", (char *)base64_encoded);
+
+    char uuid[SIZE_OF_UUID] = {0};  
+    char topic[SIZE_OF_BASE_TOPIC + SIZE_OF_MQTT_NOTIF_TOPIC] = {0};
+    uint8_t mac_address[8]; 
+
+    board_get_board_id(uuid, mac_address, 8);
+    char response_pipe_id_str[10] = {0};
+    hsys_frame_get_response_pipe_id(&frame, response_pipe_id_str);
+    sprintf(topic, "%s/v1/dev/response/%s/%s", "hsys",  uuid, response_pipe_id_str);
+    app_mqtt_publish(topic, 0, (const char *)base64_encoded);
+
+    return ERROR_FAILED;
+}
+
+#define APP_MQTT_NO_SUB_TOPICS              (2)
+const char * get_app_mqtt_sub_topic(uint8_t idx, char * topic, fp_on_mqtt_msg_t * callback)
+{
+    if (idx < APP_MQTT_NO_SUB_TOPICS)
+    {
+        uint8_t mac_address[8];  
+        char uuid[SIZE_OF_UUID] = {0};  
+        board_get_board_id(uuid, mac_address, 8);
+
+        switch(idx)
+        {
+            case 0:
+                sprintf(topic, "%s/v1/dev/command/%s", "hsys",  uuid);
+                *callback = app_mqtt_on_command;
+                LOG_MSG_DEBUG("Subscribing to %s", topic);  
+                return topic; 
+            break;             
+            case 1:
+                sprintf(topic, "%s/v1/dev/request/%s", "hsys",  uuid);
+                *callback = app_mqtt_on_msg_request;
+                LOG_MSG_DEBUG("Subscribing to %s", topic);
+                return topic;
+            break;
+            default:
+                return NULL;
+            break;
+        }   
+    }
+
+    return NULL;
+}
+
 const app_mqtt_init_t _app_mqtt_init = 
 {
-    .fp_app_mqtt_on_event = app_mqtt_on_event,
-    .p_request_table = app_mqtt_request_table,
-    .no_request_table_entries = APP_MQTT_NO_REQUEST_MSG_TYPES,    
+    .fp_app_mqtt_on_event = app_mqtt_on_event, 
+    .fp_get_mqtt_sub_topic = get_app_mqtt_sub_topic,
     .app_init = 
     {
         .event_table = &_event_tables[APP_ID_MQTT],
         .fp_wake = hsys_taskrunner::wake_trampoline,
         .wake_context = &network_tasks
-    }
+    },
 };
 
 const app_ota_init_t _app_ota_init = 
@@ -1254,7 +1602,8 @@ void app_init()
     _no_event_tables = APP_ID_MAX;
 }
 
-void app_run(){
+void app_run()
+{
     LOG_MSG_DEBUG("Heap : %ld, Max : %ld", ESP.getFreeHeap(), ESP.getMaxAllocHeap());
     hsys_task_delay(20000);
 }

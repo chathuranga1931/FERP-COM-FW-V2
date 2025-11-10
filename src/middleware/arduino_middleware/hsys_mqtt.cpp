@@ -84,7 +84,9 @@ void onMqttUnsubscribe(uint16_t packetId) {
 }
 
 void onMqttMessage(char* topic, char* payload, AsyncMqttClientMessageProperties properties, size_t len, size_t index, size_t total) {
-    // LOG_MSG_DEBUG("Message received.");
+
+    // LOG_MSG_DEBUG("Message received. %ld", len);
+    // LOG_DEBUG_BUFFER("Message: ", payload, (uint8_t)len);
 
     mqtt_rx_message_t mqtt_rx_message = {
         .topic = topic,

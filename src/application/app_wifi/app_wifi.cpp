@@ -169,6 +169,8 @@ void app_wifi_run(){
     while(need_one_iteration){
         need_one_iteration = false;
 
+        LOG_MSG_DEBUG("Processing...");
+
         switch(wifi_app_state)
         {
             case wifi_app_waiting_for_configs_to_load:

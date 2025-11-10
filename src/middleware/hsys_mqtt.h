@@ -12,12 +12,12 @@
 typedef struct {
     char host[SIZE_OF_MQTT_HOST];
     uint32_t port;
-    char device_type[SIZE_OF_DEVICE_TYPE];
-    char device_uuid[SIZE_OF_UUID];
-    char device_group[SIZE_OF_DEVICE_GROUP];
+    // char device_type[SIZE_OF_DEVICE_TYPE];
+    // char device_uuid[SIZE_OF_UUID];
+    // char device_group[SIZE_OF_DEVICE_GROUP];
 
-    char base_topic[SIZE_OF_BASE_TOPIC];
-    uint8_t encryptionKey[SIZE_OF_ENCRYPTION_KEY];
+    // char base_topic[SIZE_OF_BASE_TOPIC];
+    // uint8_t encryptionKey[SIZE_OF_ENCRYPTION_KEY];
 }hsys_mqtt_init_t;
 
 typedef struct {

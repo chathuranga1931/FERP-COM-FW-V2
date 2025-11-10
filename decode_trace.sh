@@ -2,6 +2,7 @@
 
 
 # Define the ELF file path
+# ELF_FILE=".pio/build/esp32dev-com-2404/firmware.elf"
 ELF_FILE=".pio/build/esp32dev-com-2308-modified/firmware.elf"
 
 # Check if the input file is provided

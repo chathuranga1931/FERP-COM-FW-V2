@@ -86,6 +86,7 @@ void app_retransmit_run(){
     {
         case APP_RETXMIT_STATE_WAITING:
             LOG_MSG_DEBUG("Retransmission waiting for event");
+            rtx_state = APP_RETXMIT_STATE_RUNNING;
         break;
 
         case APP_RETXMIT_STATE_RUNNING:

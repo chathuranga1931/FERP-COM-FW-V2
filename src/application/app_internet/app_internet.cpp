@@ -38,8 +38,9 @@ static void _timer_callback(void * arg);
 static void _on_wifi_event(app_wifi_event_t event, void * arg);
 
 static fp_app_internet_on_event_t _on_event;
+static bool _is_ping_timeout = false;
 
-void app_processing();
+static void app_processing();
 
 static void _on_wifi_event(app_wifi_event_t event, void * arg){
 
@@ -136,11 +137,12 @@ app_state_t wait_for_ready(app_state_t state)
     return state;
 }
 
-void app_processing()
+static void app_processing()
 {
     static uint32_t internet_status = -1;
-    if(_is_wifi_connected)
+    if(_is_wifi_connected && _is_ping_timeout)
     {
+        _is_ping_timeout = false;
         bool is_pinged = Ping.ping(host);
         // if(is_pinged)
         // {
@@ -205,7 +207,7 @@ void app_internet_run()
 
         case APP_PROCESSING:
         default:
-            // LOG_MSG_DEBUG("Processing");
+            LOG_MSG_DEBUG("Processing...");
             app_processing();
         break;
     }
@@ -216,6 +218,7 @@ void _timer_callback(void * arg)
     if(_wake)
     {
         // LOG_MSG_DEBUG("Wake From Timer");
+        _is_ping_timeout = true;
         _wake(_wake_context);
     }
 }

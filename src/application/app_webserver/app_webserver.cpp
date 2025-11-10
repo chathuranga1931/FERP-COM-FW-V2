@@ -43,13 +43,22 @@ static web_server_cb_t * aws_cb_table = NULL;
 void _app_webserver_process(void* param);
 void handle_set_device_configurations_post(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total);
 void handle_get_device_configurations(AsyncWebServerRequest *request);
-void handleFirmwareUpload(
+void handle_firmware_upload(
     AsyncWebServerRequest *request, 
     String filename, 
     size_t index, 
     uint8_t *data, 
     size_t len, 
     bool final);
+const char * esp32_bin_update_get_status_string();
+void handle_esp07_firmware_upload(
+    AsyncWebServerRequest *request, 
+    String filename, 
+    size_t index, 
+    uint8_t *data, 
+    size_t len, 
+    bool final);
+const char * esp07_bin_update_get_status_string();
 
 static void _on_config_event(app_config_event_t event, void * arg);
 static void _on_wifi_event(app_wifi_event_t event, void * arg);
@@ -182,6 +191,8 @@ void app_webserver_run(){
         return;
     }
 
+    LOG_MSG_DEBUG("Processing...");
+
     switch(app_webserver_state){
         case aws_waiting_for_ready:
         {
@@ -215,13 +226,17 @@ void app_webserver_run(){
                     LOG_MSG_DEBUG("setDeviceConfigurationsPost");
                     request->send(200);
                 }, nullptr, handle_set_device_configurations_post); 
-                
+
                 _server.on("/updateFirmwareBin", HTTP_POST, [](AsyncWebServerRequest *request) {
-                    // request->send(200, "text/plain", (Update.hasError()) ? "FAIL" : "OK");
-                    // vTaskDelay(100 / portTICK_PERIOD_MS);
                     LOG_MSG_DEBUG("updateFirmwareBin");
-                }, handleFirmwareUpload);
-                 
+                    request->send(200, "text/plain", esp32_bin_update_get_status_string());
+                }, handle_firmware_upload);      
+
+                _server.on("/updateEsp07FirmwareBin", HTTP_POST, [](AsyncWebServerRequest *request) {
+                    LOG_MSG_DEBUG("updateEsp07FirmwareBin");
+                    request->send(200, "text/plain", esp07_bin_update_get_status_string());
+                }, handle_esp07_firmware_upload);
+
                 LOG_MSG_DEBUG("Web Server Ready to Start...");
                 _is_server_started = false;
             }
@@ -253,8 +268,8 @@ void app_webserver_run(){
     }   
 }
 
-void handle_get_device_configurations(AsyncWebServerRequest *request){
-    
+void handle_get_device_configurations(AsyncWebServerRequest *request)
+{
 	LOG_MSG_DEBUG("handle_get_device_configurations");
     String str_json = "";
     int32_t ret_config = app_config_get_config_json(str_json, 1000);
@@ -262,8 +277,8 @@ void handle_get_device_configurations(AsyncWebServerRequest *request){
 	request->send(200, "application/json", str_json.c_str());
 }
 
-void handle_set_device_configurations_post(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) {
-
+void handle_set_device_configurations_post(AsyncWebServerRequest* req, uint8_t* data, size_t len, size_t index, size_t total) 
+{
 	LOG_MSG_DEBUG("handle_set_device_configurations_post");
     static String strdata = "";
 
@@ -290,27 +305,37 @@ void handle_set_device_configurations_post(AsyncWebServerRequest* req, uint8_t* 
 	}
 }
 
+void handle_esp07_firmware_upload(
+    AsyncWebServerRequest *request, 
+    String filename, 
+    size_t index, 
+    uint8_t *data, 
+    size_t len, 
+    bool final) 
+{
+    int32_t ret = ERROR_OK+1;
+    if(aws_cb_table->fp_on_esp07bin_file_received != NULL)
+    {
+        int32_t ret = aws_cb_table->fp_on_esp07bin_file_received(filename.c_str(), index, data, len, final);
+        if(ret != ERROR_OK)
+        {
+            LOG_MSG_ERROR("Error in esp07 firmware upload callback: %d", ret);
+        }
+    }
 
-// void handleFirmwareUpload(
-//     AsyncWebServerRequest *request, 
-//     String filename, 
-//     size_t index, 
-//     uint8_t *data, 
-//     size_t len, 
-//     bool final) 
-// {
-//     if(aws_cb_table->fp_on_esp32bin_file_received != NULL)
-//     {
-//         int32_t ret = aws_cb_table->fp_on_esp32bin_file_received(filename.c_str(), index, data, len, final);
-//         if(ret != ERROR_OK){
-//             LOG_MSG_ERROR("Error in firmware upload callback: %d", ret);
-//             return;
-//         }
-//     }
-// }
+    return;
+}
 
+const char * esp07_bin_update_get_status_string() {
 
-void handleFirmwareUpload(
+    if(aws_cb_table->fp_on_esp07bin_file_get_status_string != NULL)
+    {
+        return aws_cb_table->fp_on_esp07bin_file_get_status_string();
+    }
+    return "Unknown";
+}
+
+void handle_firmware_upload(
     AsyncWebServerRequest *request, 
     String filename, 
     size_t index, 
@@ -322,11 +347,20 @@ void handleFirmwareUpload(
     if(aws_cb_table->fp_on_esp32bin_file_received != NULL)
     {
         int32_t ret = aws_cb_table->fp_on_esp32bin_file_received(filename.c_str(), index, data, len, final);
-        if(ret != ERROR_OK){
+        if(ret != ERROR_OK)
+        {
             LOG_MSG_ERROR("Error in firmware upload callback: %d", ret);
         }
     }
 
-    request->send(200, "text/plain", ret != ERROR_OK ? "FAIL" : "OK");
     return;
+}
+
+const char * esp32_bin_update_get_status_string() {
+
+    if(aws_cb_table->fp_on_esp32bin_file_received != NULL)
+    {
+        return aws_cb_table->fp_on_esp32bin_file_get_status_string();
+    }
+    return "Unknown";
 }

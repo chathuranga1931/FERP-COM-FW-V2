@@ -77,6 +77,18 @@ void logger_class::log(const char *format, ...) {
     log_footer();
 	hsys_mutex_unlock(os_lock_log);
 }
+
+void logger_class::log_no_newline(const char *format, ...) 
+{
+	hsys_mutex_lock(os_lock_log);
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buf, sizeof(buf), format, args);  // Format the string safely
+    va_end(args);
+    log_header();
+    log_uart.print_str(buf);
+	hsys_mutex_unlock(os_lock_log);
+}
 	
 
 // void logger_class::log_str(String str){
@@ -120,6 +132,23 @@ void logger_class::log_footer(){
 // 	log_footer();
 // }
 
+void logger_class::log_buffer(const char * msg, byte * buffer, uint16_t size)
+{
+	if(buffer == NULL) return;
+    
+	log_header();
+	log_uart.print_str(msg);
+	char tmp_buff[7];
+
+	for (uint16_t i = 0; i < size; i++)
+	{
+		sprintf(tmp_buff, "%02X%c%c", buffer[i], ' ', '\0');
+		log_uart.print_str(tmp_buff);
+	}
+	
+	log_footer();
+}
+
 /**
  * @name		: log_buffer
  * @brief	: Convert byte buffer into HEX formated std::string and pass
@@ -129,23 +158,21 @@ void logger_class::log_footer(){
  * @param	: uint8_t, size of the buffer that need to be logged.
  * @return	: void
  **/
-void logger_class::log_buffer(byte * buffer, uint8_t size){
+void logger_class::log_buffer(byte * buffer, uint16_t size){
 
 	if(buffer == NULL) return;
-    log_header();
 	char tmp_buff[7];
-	for (uint8_t i = 0; i < size; i++){
+	for (uint16_t i = 0; i < size; i++){
 		sprintf(tmp_buff, "%02X%c%c", buffer[i], ' ', '\0');
 		log_uart.print_str(tmp_buff);
-	}
-	log_footer();
+	}	
 }
 
-void logger_class::log_buffer_(byte * buffer, uint8_t size, char c){
+void logger_class::log_buffer_(byte * buffer, uint16_t size, char c){
 
 	if(buffer == NULL) return;
 	char tmp_buff[7];
-	for (uint8_t i = 0; i < size; i++){
+	for (uint16_t i = 0; i < size; i++){
 		sprintf(tmp_buff, "%02X%c%c", buffer[i], ' ', '\0');
 		log_uart.print_str(tmp_buff);
 	}
@@ -165,36 +192,36 @@ void logger_class::log_buffer_(byte * buffer, uint8_t size, char c){
 // }
 
 
-void logger_class::log_buffer(byte * buffer, uint8_t size, char c){
+void logger_class::log_buffer(byte * buffer, uint16_t size, char c){
 
 	if(buffer == NULL) return;
     log_header();
 	char tmp_buff[7];
-	for (uint8_t i = 0; i < size; i++){
+	for (uint16_t i = 0; i < size; i++){
 		sprintf(tmp_buff, "%02X%c%c", buffer[i], c,'\0');
 		log_uart.print_str(tmp_buff);
 	}
 	log_footer();
 }
 
-void logger_class::log_uint16_buffer(uint16_t * buffer, uint8_t size){
+void logger_class::log_uint16_buffer(uint16_t * buffer, uint16_t size){
 
 	if(buffer == NULL) return;
     log_header();
 	char tmp_buff[10];
-	for (uint8_t i = 0; i < size; i++){
+	for (uint16_t i = 0; i < size; i++){
 		sprintf(tmp_buff, "%04X %c", buffer[i], '\0');
 		log_uart.print_str(tmp_buff);
 	}
 	log_footer();
 }
 
-void logger_class::log_buffer_as_uint16(byte * buffer, uint8_t size){
+void logger_class::log_buffer_as_uint16(byte * buffer, uint16_t size){
 
 	if(buffer == NULL) return;
     log_header();
 	char tmp_buff[7];
-	for (uint8_t i = 0; i < size; i+=2){
+	for (uint16_t i = 0; i < size; i+=2){
 		sprintf(tmp_buff, "%02X%02X %c", buffer[i+1],buffer[i], '\0');
 		log_uart.print_str(tmp_buff);
 	}

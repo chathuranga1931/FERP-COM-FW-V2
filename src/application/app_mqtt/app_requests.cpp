@@ -85,6 +85,8 @@ uint32_t _get_request_msg_type_from_string(const char * type){
     return APP_MQTT_REQUEST_MSG_NONE;   
 }
 
+
+
 int32_t app_mqtt_on_request(const char * payload, uint8_t * response_payload, uint32_t bytes){
     
     int32_t ret;

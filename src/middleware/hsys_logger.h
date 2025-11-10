@@ -86,6 +86,13 @@ typedef unsigned char byte;
 #define LOG_MSG_ERROR(fmt, ...) \
 	CHECK_TAG_SIZE(__TAG__); \
 	logger.log(ERROR_CODE __TAG__ "  %4d : " fmt , __LINE__, ##__VA_ARGS__)
+#define LOG_DEBUG_BUFFER(msg, buf, len) \
+	CHECK_TAG_SIZE(__TAG__); \
+	logger.log_no_newline(DEBUG_CODE __TAG__ "  %4d : " "%s" , __LINE__, msg); \
+	logger.log_buffer((byte *)buf, len); \
+	logger.log_footer()
+
+
 /*===================================================.======================================================*/
 /*											   CLASS DEFINITION 											*/
 /*==========================================================================================================*/
@@ -94,12 +101,14 @@ class logger_class{
 
 	public:
 		void init(void);
-		void log_buffer(byte * buffer, uint8_t size);
-		void log_buffer_(byte * buffer, uint8_t size, char c);
-		void log_buffer(byte * buffer, uint8_t size, char c);
+		void log_buffer(byte * buffer, uint16_t size);
+		void log_buffer_(byte * buffer, uint16_t size, char c);
+		void log_buffer(byte * buffer, uint16_t size, char c);
+		void log_buffer(const char * msg, byte * buffer, uint16_t size);
 		// void log_buffer(const std::string str, byte * buffer, uint8_t size);
-		void log_uint16_buffer(uint16_t * buffer, uint8_t size);
-		void log_buffer_as_uint16(byte * buffer, uint8_t size);
+		void log_uint16_buffer(uint16_t * buffer, uint16_t size);
+		void log_buffer_as_uint16(byte * buffer, uint16_t size);
+		void log_no_newline(const char *format, ...);
 		// void log(std::string str);
 		// void log_(std::string str);
 		void log(const char *format, ...);
